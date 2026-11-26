@@ -61,6 +61,7 @@ FROM base as final
 ENV NODE_ENV production
 
 # Run the application as a non-root user.
+RUN chown -R node:node /usr/src/app
 USER node
 
 # Copy package.json so that package manager commands can be used.
