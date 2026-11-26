@@ -3,6 +3,7 @@ import { getUserFromToken } from "../../functions/token.js";
 import { getUserById } from "../../database/functions/user.js";
 import { makeRateLimiter, nextRouter } from "../../functions/utility.js";
 import { formatUser } from "../../functions/formatters.js";
+import { Roles } from "../../interfaces.js";
 
 const usersRouter = express.Router();
 
@@ -65,6 +66,70 @@ usersRouter.patch(
     res.locals.status = "200";
     res.locals.json = {};
     return next();
+  },
+  nextRouter,
+);
+
+// staff only: delete another user's account
+usersRouter.delete(
+  "/:userId",
+  makeRateLimiter(5), // destructive, keep it tight
+  async (req, res: Response, next) => {
+    if (!res.locals.token) {
+      res.locals.status = "401";
+      return next();
+    }
+
+    const user = await getUserFromToken(res.locals.token);
+
+    if (!user) {
+      res.locals.status = "401";
+      return next();
+    }
+
+    // only staff may delete accounts through this route
+    if (!(user.roles & Roles.STAFF)) {
+      res.locals.status = "403";
+      return next();
+    }
+
+    const { userId } = req.params;
+
+    // "@me" is not a target here, and staff can't remove their own account from this route
+    if (userId === "@me" || userId === user.id) {
+      res.locals.status = "400";
+      return next();
+    }
+
+    const target = await getUserById(userId);
+
+    if (!target || target.deleted) {
+      res.locals.status = "404";
+      return next();
+    }
+
+    // never allow deleting another staff account from the API
+    if (target.roles & Roles.STAFF) {
+      res.locals.status = "403";
+      return next();
+    }
+
+    try {
+      // soft delete: keep the document so existing messages still resolve their author,
+      // but make the account unusable, to be actually deleted later
+      target.deleted = true;
+      target.disabled = true;
+      // TODO: also invalidate this user's tokens and sessions here (revoke / rotate the token field),
+      // and disconnect their sockets, ex: io.in(`user:${target.id}`).disconnectSockets(true)
+      await target.save();
+
+      res.locals.status = "204";
+      return next();
+    } catch (e) {
+      console.error(e);
+      res.locals.status = "500";
+      return next();
+    }
   },
   nextRouter,
 );
