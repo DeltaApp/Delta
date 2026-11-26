@@ -59,7 +59,7 @@ export async function formatMessage(message: IMessage | (IMessage & Document)) {
       : message;
   if (!m) return null;
 
-  const author = m.author || Users.Deleted;
+  const author = m.author.deleted ? Users.Deleted : m.author;
 
   return {
     id: m.id,
